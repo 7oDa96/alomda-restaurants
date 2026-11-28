@@ -972,6 +972,9 @@ function renderCart() {
   );
 
   orderButton.disabled = cart.size === 0;
+
+  // تحديث عدادات الأصناف الظاهرة في المنيو
+  itemsBox.querySelectorAll(".menu-item").forEach(card => card.updateCount?.());
 }
 
 
@@ -1340,6 +1343,7 @@ minus.addEventListener("click", () => {
 
 controls.append(minus, count, plus);
 updateCount();
+card.updateCount = updateCount;
 
 card.append(name, price, controls);
 itemsBox.append(card);
@@ -1355,6 +1359,8 @@ itemsBox.append(card);
         button.textContent = category;
 
         button.addEventListener("click", () => {
+          searchInput.value = "";
+          clearSearchButton.style.display = "none";
           showCategory(category, button);
         });
 
