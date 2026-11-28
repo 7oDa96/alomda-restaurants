@@ -1426,6 +1426,12 @@ if (firstButton) {
         return;
       }
 
+      if (!/^05\d{8}$/.test(phone)) {
+        orderMessage.textContent =
+          "اكتب رقم صحيح يبدأ بـ 05 ومكون من 10 أرقام.";
+        return;
+      }
+
       if (cart.size === 0) {
         orderMessage.textContent = "أضف صنفًا واحدًا على الأقل إلى السلة.";
         return;
@@ -1464,6 +1470,8 @@ orderMessage.textContent = "جارٍ إرسال الطلب...";
         if (data.needs_price_confirmation) {
           orderMessage.textContent =
             "وصلت بيانات الطلب، لكن توجد أسعار تحتاج إلى تأكيد المطعم. انتظر تأكيد السعر قبل اعتبار الطلب نهائيًا.";
+          cart.clear();
+          renderCart();
           return;
         }
 
