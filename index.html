@@ -548,6 +548,16 @@
       .wa-float { left: 12px; bottom: 12px; padding: 11px 14px; }
     }
 
+    /* تقريب المنيو على الموبايل */
+    @media(max-width:760px) {
+      .hero { padding: 0; }
+      .hero-inner { padding-top: 28px; padding-bottom: 32px; }
+      .logo-panel, .trust, #about .features { display: none; }
+      #about { padding-top: 28px; padding-bottom: 0; }
+      #menu { padding-top: 28px; }
+      .menu-card { padding: 20px 16px; }
+    }
+
     @media(prefers-reduced-motion:reduce) {
       *, *::before, *::after { transition: none !important; }
     }
@@ -972,12 +982,50 @@ function renderCart() {
   );
 
   orderButton.disabled = cart.size === 0;
+  saveCart();
 
   // تحديث عدادات الأصناف الظاهرة في المنيو
   itemsBox.querySelectorAll(".menu-item").forEach(card => card.updateCount?.());
 }
 
 
+
+const CART_KEY = "alomda-cart";
+
+function saveCart() {
+  try {
+    localStorage.setItem(CART_KEY, JSON.stringify(
+      [...cart.values()].map(({ item, quantity, selectedPrice, vegetable }) =>
+        ({ id: item.id, quantity, selectedPrice, vegetable }))
+    ));
+  } catch {
+    // التخزين غير متاح (تصفح خاص مثلًا)
+  }
+}
+
+// استرجاع السلة بأسعار المنيو الحالية وتجاهل الأصناف غير المتاحة
+function restoreCart(menu) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CART_KEY) || "[]");
+
+    saved.forEach(({ id, quantity, selectedPrice, vegetable }) => {
+      const item = menu.find(x => x.id === id);
+      if (!item || !Number.isInteger(quantity) || quantity < 1 || quantity > 50) return;
+      if ((Number(id) === 92) !== Boolean(vegetable)) return;
+
+      const price = Number(item.price ?? selectedPrice);
+      if (!(price > 0)) return;
+      if (item.price == null &&
+          !(price >= Number(item.min_price) && price <= Number(item.max_price))) return;
+
+      cart.set(`${id}:${vegetable || ""}`, { item, quantity, selectedPrice: price, vegetable });
+    });
+  } catch {
+    // بيانات محفوظة غير صالحة
+  }
+
+  renderCart();
+}
 
 function openVegetableChoice(item, onAdded = null) {
   const vegetables = [
@@ -1150,6 +1198,56 @@ function openVegetableChoice(item, onAdded = null) {
   document.body.append(overlay);
 }
 
+// اختيار السعر للأصناف التي سعرها "من - إلى"
+function openPriceChoice(item, onAdded) {
+  const min = Number(item.min_price);
+  const max = Number(item.max_price);
+  const prices = [];
+
+  // نفس الأسعار التي يقبلها السيرفر
+  for (let step = 0; step < 100; step++) {
+    const value = Number((min + step).toFixed(2));
+    if (value > max) break;
+    prices.push(value);
+  }
+  if (!prices.includes(max)) prices.push(max);
+
+  const overlay = document.createElement("div");
+  overlay.style.cssText = "position:fixed;inset:0;background:#140c0cc7;display:flex;align-items:center;justify-content:center;z-index:99999;padding:18px";
+
+  const box = document.createElement("div");
+  box.style.cssText = "background:#fffaf0;border-radius:20px;padding:22px;width:100%;max-width:370px;text-align:center";
+
+  const title = document.createElement("h3");
+  title.textContent = `اختار سعر ${item.name}`;
+
+  const select = document.createElement("select");
+  select.id = "price-choice";
+  select.setAttribute("aria-label", "السعر");
+  select.style.cssText = "width:100%;padding:12px;font:inherit;border-radius:10px;margin-bottom:16px";
+  prices.forEach(value => select.add(new Option(`${value} ريال`, value)));
+
+  const confirmButton = document.createElement("button");
+  confirmButton.type = "button";
+  confirmButton.className = "btn btn-red";
+  confirmButton.textContent = "إضافة للسلة";
+  confirmButton.addEventListener("click", () => {
+    addToCart(item, Number(select.value));
+    onAdded();
+    overlay.remove();
+  });
+
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "btn";
+  cancel.textContent = "إلغاء";
+  cancel.addEventListener("click", () => overlay.remove());
+
+  box.append(title, select, confirmButton, cancel);
+  overlay.append(box);
+  document.body.append(overlay);
+}
+
 function addToCart(item, selectedPrice = null, vegetable = null) {
   const isTajin = Number(item.id) === 92;
 
@@ -1175,7 +1273,7 @@ function addToCart(item, selectedPrice = null, vegetable = null) {
   const price =
     item.price != null
       ? Number(item.price)
-      : Number(selectedPrice ?? item.min_price);
+      : Number(selectedPrice ?? existing?.selectedPrice ?? item.min_price);
 
   if (
     !Number.isFinite(price) ||
@@ -1228,6 +1326,7 @@ try {
 
       message.textContent =
         `أهلاً بيكم في منيو مطعم العمدة — ${data.length} صنف`;
+  restoreCart(data);
   const searchInput = document.getElementById("menu-search");
 const clearSearchButton = document.getElementById("clear-menu-search");
 
@@ -1313,6 +1412,13 @@ function updateCount() {
 plus.addEventListener("click", () => {
   if (Number(item.id) === 92) {
     openVegetableChoice(item, updateCount);
+  } else if (
+    item.price == null &&
+    item.min_price != null &&
+    item.max_price != null &&
+    !cart.has(`${item.id}:`)
+  ) {
+    openPriceChoice(item, updateCount);
   } else {
     addToCart(item);
     updateCount();
