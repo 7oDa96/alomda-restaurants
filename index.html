@@ -1467,7 +1467,17 @@ orderMessage.textContent = "جارٍ إرسال الطلب...";
 
         if (error) {
           console.error("Submit order function error:", error);
-          throw new Error("تعذر الاتصال بخدمة تسجيل الطلبات.");
+          // عرض سبب الرفض القادم من السيرفر إن وُجد
+          let reason = "تعذر الاتصال بخدمة تسجيل الطلبات.";
+
+          try {
+            const details = await error.context.json();
+            if (details?.error) reason = details.error;
+          } catch {
+            // لا يوجد رد من السيرفر (مشكلة اتصال)
+          }
+
+          throw new Error(reason);
         }
 
         if (!data || !data.success) {
