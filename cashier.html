@@ -1462,7 +1462,7 @@ $('archiveDate').addEventListener('change', async () => {
   b.disabled = true;
 
   try {
-    if (status === 'preparing') {
+    if (status === 'preparing' || status === 'cancelled') {
       const { data: claimed, error: claimError } = await client
         .rpc('claim_order', { p_order_id: Number(id) });
 
