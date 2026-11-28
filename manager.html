@@ -725,6 +725,17 @@ function riyadhDayBounds(dateKey) {
 }
 
 
+    const statusNames = { new: 'جديد', preparing: 'قيد التحضير', ready: 'جاهز', completed: 'مكتمل', cancelled: 'ملغي' };
+
+    function itemSummary(items) {
+      if (!Array.isArray(items) || !items.length) return 'لا توجد تفاصيل';
+      return items.map(i => {
+        const weight = i.weight || (Number(i.weight_kg) === 0.5 ? 'نصف كيلو' : Number(i.weight_kg) === 1 ? 'كيلو' : '');
+        const extra = [weight, i.preparation, i.vegetable].filter(Boolean).join(' — ');
+        return `${i.name || i.title || i.product_name || 'صنف'}${extra ? ' — ' + extra : ''} × ${i.quantity || i.qty || 1}`;
+      }).join('\n');
+    }
+
 async function loadOrders() {
   const box = $('orders');
   box.replaceChildren();
@@ -762,7 +773,9 @@ async function loadOrders() {
         ['h3', 'طلب رقم ' + (order.daily_order_number ?? order.id)],
         ['p', 'العميل: ' + (order.customer_name || 'غير مسجل')],
         ['p', 'الهاتف: ' + (order.customer_phone || 'غير مسجل')],
-        ['p', 'الحالة: ' + (order.status || 'غير محددة')],
+        ['p', 'العنوان: ' + (order.customer_address || 'غير مسجل')],
+        ['p', 'الأصناف:\n' + itemSummary(order.items)],
+        ['p', 'الحالة: ' + (statusNames[order.status] || order.status || 'غير محددة')],
         ['p', 'الإجمالي: ' + money(order.total)],
         ['p', order.created_at
           ? 'التاريخ: ' + new Date(order.created_at).toLocaleString('ar-EG', {
@@ -774,6 +787,7 @@ async function loadOrders() {
       details.forEach(([tag, value]) => {
         const el = document.createElement(tag);
         el.textContent = value;
+        el.style.whiteSpace = 'pre-line';
         card.appendChild(el);
       });
 
@@ -1271,6 +1285,35 @@ async function updateSweetWeightPrice(item, weight, newPrice) {
     alert(err.message || 'حدث خطأ أثناء تحديث السعر.');
   }
 }
+// إيقاف أو إعادة تفعيل وزن
+async function toggleSweetWeight(item, weight) {
+  try {
+    const result = await manageMenu({
+      action: 'toggle_weight_option',
+      restaurant: 'sweets',
+      id: item.id,
+      weight_name: weight.name,
+      is_active: !weight.is_active
+    });
+
+    if (!result.success) {
+      throw new Error(result.error || 'تعذر تحديث حالة الوزن.');
+    }
+
+    const index = menuData.findIndex(
+      x => String(x.id) === String(item.id)
+    );
+
+    if (index !== -1) {
+      menuData[index] = result.item;
+    }
+
+    renderMenu();
+    setText('menuMessage', 'تم تحديث حالة الوزن بنجاح.');
+  } catch (err) {
+    alert(err.message || 'حدث خطأ أثناء تحديث حالة الوزن.');
+  }
+}
   function renderMenu() {
   const box = $('menuItems');
   box.replaceChildren();
@@ -1650,16 +1693,6 @@ $('menuForm').addEventListener('submit', async event => {
     setText('menuMessage', priceError);
     return;
   }
-let imageUrl = editingItem?.image_url || '';
-
-const imageFile = $('itemImage').files[0];
-
-if (imageFile) {
-  imageUrl = await uploadMenuImage(
-    imageFile,
-    $('cashierRestaurant').value
-  );
-}
   const item = {
     action: 'save',
     restaurant: $('cashierRestaurant').value,
@@ -1669,7 +1702,7 @@ if (imageFile) {
     min_price: min,
     max_price: max,
     is_available: $('itemAvailable').checked,
-    image_url: imageUrl,
+    image_url: editingItem?.image_url || '',
   };
 
   if (editingItem) {
@@ -1682,6 +1715,15 @@ if (imageFile) {
   setText('menuMessage', 'جارٍ حفظ الصنف...');
 
   try {
+    const imageFile = $('itemImage').files[0];
+
+    if (imageFile) {
+      item.image_url = await uploadMenuImage(
+        imageFile,
+        $('cashierRestaurant').value
+      );
+    }
+
     await manageMenu(item);
 
     setText('menuMessage', 'تم الحفظ بنجاح.');
