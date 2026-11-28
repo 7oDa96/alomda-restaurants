@@ -1459,6 +1459,11 @@ $('archiveDate').addEventListener('change', async () => {
 
   const id = b.dataset.order;
   const status = b.dataset.status;
+
+  if (status === 'cancelled' && !confirm('هل أنت متأكد من إلغاء الطلب؟')) {
+    return;
+  }
+
   b.disabled = true;
 
   try {
