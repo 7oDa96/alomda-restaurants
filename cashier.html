@@ -1108,7 +1108,7 @@ function render() {
         <div class="items">${safeText(itemSummary(o.items))}</div>
 
         <div class="orderfoot">
-          <span class="total">الإجمالي: ${money(o.total)}</span>
+          <span class="total">الإجمالي (بدون التوصيل): ${money(o.total)}</span>
           <div style="display:flex;gap:7px;flex-wrap:wrap">
             ${buttons}
             ${customerWhatsApp(o)}
