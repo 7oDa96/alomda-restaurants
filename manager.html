@@ -854,7 +854,9 @@ async function loadSalesReport() {
   try {
     const result = await manageOrders({
       action: 'report',
-      restaurant: $('cashierRestaurant').value
+      restaurant: $('cashierRestaurant').value,
+      start_date: start,
+      end_date: end
     });
 
     const orders = result.orders || [];
