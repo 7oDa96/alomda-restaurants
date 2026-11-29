@@ -1017,6 +1017,27 @@ function subscribeOrders() {
       }
     });
 }
+// زر مراسلة العميل على واتساب برسالة حسب حالة الطلب
+function customerWhatsApp(order) {
+  const phone = String(order.customer_phone || '').trim();
+  if (!/^05\d{8}$/.test(phone)) return '';
+
+  const place = activeRestaurant === 'fish' ? 'أسماك العمدة' : 'مطعم العمدة';
+  const number = order.daily_order_number ?? order.id;
+  const texts = {
+    new: 'استلمنا طلبك',
+    preparing: 'طلبك قيد التحضير',
+    ready: 'طلبك جاهز',
+    completed: 'تم تسليم طلبك، شكرًا لك',
+    cancelled: 'تم إلغاء طلبك'
+  };
+  const text = `${place}: ${texts[order.status] || texts.new} (طلب رقم ${number})`;
+  const url = `https://wa.me/966${phone.slice(1)}?text=${encodeURIComponent(text)}`;
+
+  return `<a href="${safeText(url)}" target="_blank" rel="noopener"
+    style="padding:11px 17px;border-radius:12px;background:#20b866;color:#fff;font-weight:800;text-decoration:none">💬 واتساب العميل</a>`;
+}
+
 function render() {
   const visible = allOrders.filter(
     o => filter === 'all' || o.status === filter
@@ -1090,6 +1111,7 @@ function render() {
           <span class="total">الإجمالي: ${money(o.total)}</span>
           <div style="display:flex;gap:7px;flex-wrap:wrap">
             ${buttons}
+            ${customerWhatsApp(o)}
           </div>
         </div>
       </article>
