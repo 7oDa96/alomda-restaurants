@@ -1625,6 +1625,19 @@ orderMessage.textContent = "جارٍ إرسال الطلب...";
           (data.message || "تم تسجيل الطلب بنجاح.") +
           (data.order_number ? ` رقم الطلب: ${data.order_number}` : "");
 
+        if (data.order_number) {
+          const link = document.createElement("a");
+          link.className = "whatsapp-order";
+          link.href = "https://wa.me/966533849572?text=" + encodeURIComponent(
+            `السلام عليكم، أنا بعت طلب من موقع مطعم العمدة رقم ${data.order_number}`
+          );
+          link.target = "_blank";
+          link.rel = "noopener";
+          link.textContent = "💬 ابعت رقم طلبك على واتساب";
+          link.style.cssText = "display:block;margin-top:12px;padding:12px;border-radius:999px;background:#20b866;color:#fff;font-weight:800;text-align:center";
+          orderMessage.append(link);
+        }
+
         cart.clear();
         renderCart();
 
