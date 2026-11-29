@@ -667,6 +667,97 @@ function updateClosedBanner() {
 updateClosedBanner();
 setInterval(updateClosedBanner, 30000);
 </script>
+<!-- متابعة حالة الطلب -->
+<div style="text-align:center;padding:8px;background:#f5c542">
+  <button type="button" id="track-open" style="border:0;background:transparent;color:#211700;font:inherit;font-weight:800;cursor:pointer">📦 تابع حالة طلبك</button>
+</div>
+<div id="track-overlay" style="display:none;position:fixed;inset:0;background:#000a;z-index:100000;align-items:center;justify-content:center;padding:18px">
+  <form id="track-form" style="background:#fff;color:#171717;border-radius:18px;padding:22px;width:100%;max-width:360px;text-align:center">
+    <h3 style="margin:0 0 12px">📦 متابعة الطلب</h3>
+    <input id="track-phone" type="tel" inputmode="numeric" maxlength="10" placeholder="رقم الجوال 05xxxxxxxx" aria-label="رقم الجوال" style="width:100%;padding:12px;margin-bottom:10px;border:1px solid #ccc;border-radius:10px;font:inherit">
+    <input id="track-number" type="number" min="1" placeholder="رقم الطلب" aria-label="رقم الطلب" style="width:100%;padding:12px;margin-bottom:10px;border:1px solid #ccc;border-radius:10px;font:inherit">
+    <p id="track-result" role="status" aria-live="polite" style="font-weight:800;min-height:1.8em;margin:6px 0 12px"></p>
+    <button type="submit" style="padding:11px 24px;border:0;border-radius:999px;background:#b5121b;color:#fff;font:inherit;font-weight:800;cursor:pointer">اعرض الحالة</button>
+    <button type="button" id="track-close" style="padding:11px 18px;border:0;background:transparent;font:inherit;cursor:pointer">إغلاق</button>
+  </form>
+</div>
+<script>
+(function () {
+  const URL_STATUS = "https://gbetyfaobnwoqajjdcls.supabase.co/functions/v1/order-status";
+  const API_KEY = "sb_publishable__sT-DJTstMDdYx2eMi0A_g_AyLfj92n";
+  const STORE = "restaurant-last-order";
+  const labels = {
+    new: "🕐 استلمنا طلبك",
+    preparing: "👨‍🍳 طلبك قيد التحضير",
+    ready: "✅ طلبك جاهز",
+    completed: "🎉 تم تسليم الطلب",
+    cancelled: "❌ تم إلغاء الطلب"
+  };
+  const el = id => document.getElementById(id);
+  let timer = null;
+  let loading = false;
+
+  // حفظ آخر طلب على جهاز العميل
+  window.saveTrackedOrder = (phone, number) => {
+    el("track-phone").value = phone;
+    el("track-number").value = number;
+    try { localStorage.setItem(STORE, JSON.stringify({ phone, number })); } catch {}
+  };
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE));
+    if (saved) {
+      el("track-phone").value = saved.phone;
+      el("track-number").value = saved.number;
+    }
+  } catch {}
+
+  async function check() {
+    const phone = el("track-phone").value.trim();
+    const number = Number(el("track-number").value);
+    const result = el("track-result");
+
+    if (!/^05\d{8}$/.test(phone) || !(number > 0)) {
+      result.textContent = "اكتب رقم الجوال ورقم الطلب.";
+      return;
+    }
+    if (loading) return;
+    loading = true;
+
+    try {
+      const response = await fetch(URL_STATUS, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: API_KEY },
+        body: JSON.stringify({ phone, order_number: number })
+      });
+      const data = await response.json();
+      result.textContent = data.success
+        ? labels[data.status] || data.status
+        : data.error || "تعذر معرفة حالة الطلب.";
+    } catch {
+      result.textContent = "تعذر الاتصال. حاول تاني.";
+    } finally {
+      loading = false;
+    }
+  }
+
+  function close() {
+    el("track-overlay").style.display = "none";
+    clearInterval(timer);
+  }
+
+  el("track-open").addEventListener("click", () => {
+    el("track-overlay").style.display = "flex";
+    el("track-result").textContent = "";
+    if (el("track-number").value) check();
+    clearInterval(timer);
+    // تحديث الحالة كل 30 ثانية طالما النافذة مفتوحة
+    timer = setInterval(() => { if (el("track-number").value) check(); }, 30000);
+  });
+  el("track-close").addEventListener("click", close);
+  el("track-form").addEventListener("submit", event => { event.preventDefault(); check(); });
+})();
+</script>
   <div class="topbar">
     <span>📍 مكة المكرمة، العزيزية، شارع عبدالله الخياط</span>
     <span>☎ <a href="tel:+966533849572" dir="ltr">0533849572</a></span>
@@ -1626,6 +1717,7 @@ orderMessage.textContent = "جارٍ إرسال الطلب...";
           (data.order_number ? ` رقم الطلب: ${data.order_number}` : "");
 
         if (data.order_number) {
+          window.saveTrackedOrder(phone, data.order_number);
           const link = document.createElement("a");
           link.className = "whatsapp-order";
           link.href = "https://wa.me/966533849572?text=" + encodeURIComponent(
