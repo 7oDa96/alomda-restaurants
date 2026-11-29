@@ -1522,6 +1522,31 @@ $('archiveDate').addEventListener('change', async () => {
   }
 });
 $('refresh').addEventListener('click',loadOrders);
+// إلغاء تسجيل إشعارات هذا الجهاز عند تسجيل الخروج
+async function removePushSubscription() {
+  try {
+    if (!('serviceWorker' in navigator)) return;
+
+    const registration = await navigator.serviceWorker.getRegistration();
+    const subscription = await registration?.pushManager?.getSubscription();
+
+    if (subscription) {
+      const { error } = await client
+        .from('push_subscriptions')
+        .delete()
+        .eq('endpoint', subscription.endpoint);
+
+      if (error) throw error;
+    }
+  } catch (error) {
+    console.warn('Push removal failed:', error);
+  }
+
+  $('enablePush').disabled = false;
+  $('enablePush').textContent = '🔔 تفعيل إشعارات الطلبات على هذا الجهاز';
+  $('pushStatus').textContent = '';
+}
+
 $('logout').addEventListener('click', async () => {
   if (staffCheckTimer) {
     clearInterval(staffCheckTimer);
@@ -1535,6 +1560,7 @@ $('logout').addEventListener('click', async () => {
     channel = null;
   }
 
+  await removePushSubscription();
   await client.auth.signOut();
 client = alomdaDb;
 activeRestaurant = 'alomda';
