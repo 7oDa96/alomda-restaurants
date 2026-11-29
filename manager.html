@@ -598,6 +598,31 @@ async function manageMenu(payload) {
 
   return data;
 }
+  // تصغير الصورة وضغطها قبل الرفع (صور GIF تُرفع كما هي)
+  async function compressImage(file, maxSide = 900, quality = 0.82) {
+    if (file.type === 'image/gif') return file;
+
+    try {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+      const blob = await new Promise(resolve =>
+        canvas.toBlob(resolve, 'image/webp', quality)
+      );
+
+      // لو المتصفح لا يدعم WebP أو النتيجة أكبر، نرفع الأصلية
+      if (!blob || blob.type !== 'image/webp' || blob.size >= file.size) return file;
+
+      return new File([blob], 'menu-image.webp', { type: 'image/webp' });
+    } catch {
+      return file;
+    }
+  }
+
   async function uploadMenuImage(file, restaurant) {
   const { data: sessionData } = await db.auth.getSession();
   const token = sessionData.session?.access_token;
@@ -607,7 +632,7 @@ async function manageMenu(payload) {
   }
 
   const formData = new FormData();
-  formData.append('file', file);
+  formData.append('file', await compressImage(file));
   formData.append('restaurant', restaurant);
 
   const response = await fetch(
