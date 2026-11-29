@@ -697,18 +697,22 @@ let menuData = [], menuFilter = 'all', editingItem = null, viewMode = 'today';
       return '';
     }
     function setDefaultReportDates() {
-      const today = dateLocal();
+      const today = riyadhDateKey();
       $('reportStart').value = today;
       $('reportEnd').value = today;
     }
 
-    function riyadhDateKey(date = new Date()) {
+    // يوم الشغل يبدأ الساعة 5 صباحًا بتوقيت السعودية
+const DAY_START_HOUR = 5;
+
+function riyadhDateKey(date = new Date()) {
+  const shifted = new Date(date.getTime() - DAY_START_HOUR * 60 * 60 * 1000);
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Riyadh',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit'
-  }).formatToParts(date);
+  }).formatToParts(shifted);
 
   const get = type => parts.find(p => p.type === type).value;
   return `${get('year')}-${get('month')}-${get('day')}`;
@@ -716,7 +720,7 @@ let menuData = [], menuFilter = 'all', editingItem = null, viewMode = 'today';
 
 function riyadhDayBounds(dateKey) {
   const [year, month, day] = dateKey.split('-').map(Number);
-  const start = Date.UTC(year, month - 1, day) - 3 * 60 * 60 * 1000;
+  const start = Date.UTC(year, month - 1, day) + (DAY_START_HOUR - 3) * 60 * 60 * 1000;
 
   return {
     start: new Date(start).toISOString(),
