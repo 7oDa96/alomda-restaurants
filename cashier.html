@@ -745,13 +745,17 @@ $('enablePush').addEventListener('click', async () => {
   function message(el,text,type=''){el.textContent=text;el.className='status'+(type?' '+type:'');el.classList.remove('hidden')}
 function safeText(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function money(value){const n=Number(value);return Number.isFinite(n)?n.toLocaleString('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2})+' ر.س':'—'}
+// يوم الشغل يبدأ الساعة 5 صباحًا بتوقيت السعودية
+const DAY_START_HOUR = 5;
+
 function riyadhDateKey(date = new Date()) {
+  const shifted = new Date(date.getTime() - DAY_START_HOUR * 60 * 60 * 1000);
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Riyadh',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit'
-  }).formatToParts(date);
+  }).formatToParts(shifted);
 
   const get = type => parts.find(p => p.type === type).value;
   return `${get('year')}-${get('month')}-${get('day')}`;
@@ -759,7 +763,7 @@ function riyadhDateKey(date = new Date()) {
 
 function riyadhDayBounds(dateKey) {
   const [year, month, day] = dateKey.split('-').map(Number);
-  const start = Date.UTC(year, month - 1, day) - 3 * 60 * 60 * 1000;
+  const start = Date.UTC(year, month - 1, day) + (DAY_START_HOUR - 3) * 60 * 60 * 1000;
   const end = start + 24 * 60 * 60 * 1000;
 
   return {
