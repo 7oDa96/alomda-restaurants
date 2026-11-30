@@ -454,6 +454,45 @@ body.theme-fish .items {
     transition: none !important;
   }
 }
+
+/* ورقة الطلب للطباعة */
+#receipt { display: none; }
+
+@media print {
+  @page { margin: 4mm; }
+
+  html, body {
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+  }
+
+  body > *:not(#receipt) { display: none !important; }
+
+  #receipt {
+    display: block;
+    width: 100%;
+    max-width: 72mm;
+    margin: 0 auto;
+    direction: rtl;
+    color: #000;
+    font-family: Tahoma, Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+
+  #receipt * { color: #000 !important; }
+  #receipt h1 { font-size: 18px; text-align: center; margin: 0; }
+  #receipt h2 { font-size: 22px; text-align: center; margin: 4px 0; }
+  #receipt p { margin: 3px 0; }
+  #receipt .line { border-top: 1px dashed #000; margin: 7px 0; }
+  #receipt .item { display: flex; justify-content: space-between; gap: 8px; margin: 5px 0; font-weight: bold; break-inside: avoid; }
+  #receipt .item span:last-child { white-space: nowrap; }
+  #receipt .total { font-size: 16px; font-weight: bold; }
+  #receipt .center { text-align: center; }
+}
 </style>
 <link rel="icon" type="image/jpeg" href="assets/logo.jpg">
 </head>
@@ -1038,6 +1077,52 @@ function customerWhatsApp(order) {
     style="padding:11px 17px;border-radius:12px;background:#20b866;color:#fff;font-weight:800;text-decoration:none">💬 واتساب العميل</a>`;
 }
 
+function orderDateText(order) {
+  return order.created_at
+    ? new Date(order.created_at).toLocaleString('ar-EG', { timeZone: 'Asia/Riyadh' })
+    : '—';
+}
+
+// تجهيز ورقة الطلب وفتح نافذة الطباعة
+function printOrder(order) {
+  let receipt = document.getElementById('receipt');
+
+  if (!receipt) {
+    receipt = document.createElement('div');
+    receipt.id = 'receipt';
+    document.body.append(receipt);
+  }
+
+  const items = Array.isArray(order.items)
+    ? order.items.map(item => {
+        const subtotal = item.subtotal ?? item.total;
+        return `<div class="item">
+          <span>${safeText(itemSummary([item]))}</span>
+          <span>${subtotal === undefined || subtotal === null ? '' : money(subtotal)}</span>
+        </div>`;
+      }).join('')
+    : `<p>${safeText(itemSummary(order.items))}</p>`;
+
+  receipt.innerHTML = `
+    <h1>${activeRestaurant === 'fish' ? 'أسماك العمدة' : 'مطعم العمدة'}</h1>
+    <h2>طلب رقم ${safeText(order.daily_order_number ?? order.id)}</h2>
+    <p class="center">${safeText(orderDateText(order))}</p>
+    ${order.status === 'cancelled' ? '<h2>** ملغي **</h2>' : ''}
+    <div class="line"></div>
+    <p><strong>العميل:</strong> ${safeText(order.customer_name || '—')}</p>
+    <p><strong>الهاتف:</strong> <bdi dir="ltr">${safeText(order.customer_phone || '—')}</bdi></p>
+    <p><strong>العنوان:</strong> ${safeText(order.customer_address || '—')}</p>
+    ${order.cashier_name ? `<p><strong>الكاشير:</strong> ${safeText(order.cashier_name)}</p>` : ''}
+    <div class="line"></div>
+    ${items}
+    <div class="line"></div>
+    <p class="total">الإجمالي: ${money(order.total)}</p>
+    <p class="center">السعر لا يشمل التوصيل</p>
+  `;
+
+  window.print();
+}
+
 function render() {
   const visible = allOrders.filter(
     o => filter === 'all' || o.status === filter
@@ -1083,6 +1168,9 @@ function render() {
         ).join('')
       : '<span class="small">طلب مؤرشف — للعرض فقط</span>';
 
+    const printButton =
+      `<button type="button" class="secondary" data-print="${safeText(o.id)}">🖨️ طباعة</button>`;
+
     return `
       <article class="order ${status === 'new' ? 'new' : ''}">
         <div class="orderfoot">
@@ -1111,6 +1199,7 @@ function render() {
           <span class="total">الإجمالي (بدون التوصيل): ${money(o.total)}</span>
           <div style="display:flex;gap:7px;flex-wrap:wrap">
             ${buttons}
+            ${printButton}
             ${customerWhatsApp(o)}
           </div>
         </div>
@@ -1479,7 +1568,14 @@ $('archiveDate').addEventListener('change', async () => {
   if (viewMode === 'archive' && $('archiveDate').value) {
     await loadOrders();
   }
-});$('orders').addEventListener('click', async e => {
+});$('orders').addEventListener('click', e => {
+  const button = e.target.closest('button[data-print]');
+  if (!button) return;
+
+  const order = allOrders.find(o => String(o.id) === button.dataset.print);
+  if (order) printOrder(order);
+});
+$('orders').addEventListener('click', async e => {
   const b = e.target.closest('button[data-order]');
   if (!b) return;
 
