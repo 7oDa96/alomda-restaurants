@@ -339,6 +339,12 @@ tr:hover td {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.stock-group { margin: 18px 0 6px; color: var(--gold-light); }
+.stock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.stock-row span { flex: 1 1 140px; overflow-wrap: anywhere; }
+.stock-row.off span { color: var(--muted); text-decoration: line-through; }
+.stock-row button { width: auto; margin: 0; padding: 9px 16px; }
 </style>
 <link rel="icon" type="image/jpeg" href="assets/logo.jpg">
 </head>
@@ -385,8 +391,40 @@ tr:hover td {
   <strong>حلويات العمدة</strong>
   <small>إدارة منيو الحلويات فقط</small>
 </button>
+
+    <button type="button" class="restaurant-card" id="openStockBtn">
+      <span class="restaurant-icon">📦</span>
+      <strong>المخزن</strong>
+      <small>إدارة أصناف طلب النواقص</small>
+    </button>
   </div>
 </section>
+
+<div id="stockWorkspace" class="hidden">
+  <div class="card">
+    <h3>المخزن</h3>
+    <button id="backFromStock" type="button" class="secondary">العودة للاختيار</button>
+  </div>
+
+  <section class="card">
+    <h2>أصناف المخزن</h2>
+    <p class="muted">الأصناف دي بتظهر للمشرفين في صفحة طلب النواقص. الإخفاء مش بيحذف الصنف.</p>
+    <form id="stockForm">
+      <h3 id="stockFormTitle">إضافة صنف جديد</h3>
+      <label for="stockGroup">المجموعة</label>
+      <select id="stockGroup" required></select>
+      <input id="stockNewGroup" class="hidden" maxlength="60" placeholder="اسم المجموعة الجديدة" aria-label="اسم المجموعة الجديدة">
+      <label for="stockName">اسم الصنف</label>
+      <input id="stockName" maxlength="100" placeholder="مثال: نعناع" required>
+      <button id="stockSaveBtn" type="submit">إضافة الصنف</button>
+      <button id="stockCancelBtn" type="button" class="secondary hidden">إلغاء التعديل</button>
+    </form>
+    <p id="stockMessage" role="status"></p>
+    <hr>
+    <input id="stockSearch" type="search" placeholder="ابحث عن صنف" aria-label="ابحث عن صنف">
+    <div id="stockList"></div>
+  </section>
+</div>
 
 <div id="restaurantWorkspace" class="hidden">
 
@@ -1973,9 +2011,171 @@ $('archiveDate').addEventListener('change', async () => {
     $('runReportBtn').addEventListener('click', loadSalesReport);
     $('todayReportBtn').addEventListener('click', async () => { setDefaultReportDates(); await loadSalesReport(); });
     $('logoutBtn').addEventListener('click', async () => {
-      await db.auth.signOut(); menuData = []; $('orders').replaceChildren(); $('menuItems').replaceChildren();
+      await db.auth.signOut(); resetStock(); menuData = []; $('orders').replaceChildren(); $('menuItems').replaceChildren();
       $('cashierReport').replaceChildren(); $('completedReportOrders').replaceChildren(); resetForm(); showLogin('تم تسجيل الخروج.');
     });
+    // ===== أصناف المخزن =====
+    const NEW_GROUP = '__new__';
+    let stockData = [];
+    let stockEditId = null;
+
+    const cleanText = value => value.trim().replace(/\s+/g, ' ');
+    const stockError = error => error.code === '23505'
+      ? 'الصنف موجود بالفعل في المجموعة دي. لو مخفي، دوس "إرجاع".'
+      : error.code === '42P01' || error.code === 'PGRST205'
+        ? 'جدول أصناف المخزن لسه متعملش. شغّل كود SQL الأول.'
+        : error.message;
+
+    function fillStockGroups(selected) {
+      const groups = [...new Set(stockData.map(item => item.group_name))];
+      $('stockGroup').replaceChildren(
+        new Option('اختر المجموعة', ''),
+        ...groups.map(group => new Option(group, group)),
+        new Option('+ مجموعة جديدة', NEW_GROUP)
+      );
+      $('stockGroup').value = groups.includes(selected) ? selected : '';
+      toggleNewGroup();
+    }
+
+    function toggleNewGroup() {
+      const isNew = $('stockGroup').value === NEW_GROUP;
+      $('stockNewGroup').classList.toggle('hidden', !isNew);
+      $('stockNewGroup').required = isNew;
+    }
+
+    function resetStockForm(keepGroup = '') {
+      stockEditId = null;
+      $('stockForm').reset();
+      fillStockGroups(keepGroup);
+      setText('stockFormTitle', 'إضافة صنف جديد');
+      setText('stockSaveBtn', 'إضافة الصنف');
+      $('stockCancelBtn').classList.add('hidden');
+    }
+
+    function resetStock() {
+      stockData = [];
+      resetStockForm();
+      $('stockSearch').value = '';
+      $('stockList').replaceChildren();
+      setText('stockMessage', '');
+      $('stockWorkspace').classList.add('hidden');
+      $('restaurantChooser').classList.remove('hidden');
+      $('restaurantWorkspace').classList.add('hidden');
+    }
+
+    function stockButton(text, className, onClick) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = className;
+      button.textContent = text;
+      button.addEventListener('click', () => onClick(button));
+      return button;
+    }
+
+    function renderStock() {
+      const search = cleanText($('stockSearch').value);
+      const groups = new Map();
+      stockData
+        .filter(item => !search || item.name.includes(search) || item.group_name.includes(search))
+        .forEach(item => {
+          if (!groups.has(item.group_name)) groups.set(item.group_name, []);
+          groups.get(item.group_name).push(item);
+        });
+
+      const nodes = [];
+      groups.forEach((items, group) => {
+        const title = document.createElement('h3');
+        title.className = 'stock-group';
+        title.textContent = `${group} (${items.length})`;
+        nodes.push(title);
+
+        items.forEach(item => {
+          const row = document.createElement('div');
+          row.className = 'stock-row' + (item.is_active ? '' : ' off');
+          const name = document.createElement('span');
+          name.textContent = item.name + (item.is_active ? '' : ' (مخفي)');
+          row.append(
+            name,
+            stockButton('تعديل', 'secondary', () => editStock(item)),
+            stockButton(item.is_active ? 'إخفاء' : 'إرجاع', item.is_active ? 'danger' : 'success', button => toggleStock(item, button))
+          );
+          nodes.push(row);
+        });
+      });
+
+      if (!nodes.length) nodes.push(document.createTextNode(search ? 'مفيش نتيجة للبحث.' : 'لا توجد أصناف.'));
+      $('stockList').replaceChildren(...nodes);
+    }
+
+    async function loadStock() {
+      const { data, error } = await db.from('stock_items').select('id, group_name, name, is_active').order('id');
+      if (error) { setText('stockMessage', 'تعذر تحميل الأصناف: ' + stockError(error)); return; }
+      stockData = data || [];
+      fillStockGroups($('stockGroup').value);
+      renderStock();
+    }
+
+    function editStock(item) {
+      stockEditId = item.id;
+      fillStockGroups(item.group_name);
+      $('stockName').value = item.name;
+      setText('stockFormTitle', 'تعديل صنف');
+      setText('stockSaveBtn', 'حفظ التعديل');
+      $('stockCancelBtn').classList.remove('hidden');
+      setText('stockMessage', '');
+      $('stockForm').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    async function toggleStock(item, button) {
+      if (item.is_active && !confirm(`إخفاء "${item.name}" من صفحة المشرفين؟`)) return;
+      button.disabled = true;
+      const { data, error } = await db.from('stock_items').update({ is_active: !item.is_active }).eq('id', item.id).select('id');
+      if (error || !data?.length) {
+        button.disabled = false;
+        setText('stockMessage', 'تعذر التعديل: ' + (error ? stockError(error) : 'ليس لديك صلاحية.'));
+        return;
+      }
+      setText('stockMessage', item.is_active ? `تم إخفاء "${item.name}".` : `تم إرجاع "${item.name}".`);
+      await loadStock();
+    }
+
+    $('openStockBtn').addEventListener('click', async () => {
+      $('restaurantChooser').classList.add('hidden');
+      $('stockWorkspace').classList.remove('hidden');
+      resetStockForm();
+      setText('stockMessage', '');
+      await loadStock();
+    });
+    $('backFromStock').addEventListener('click', () => {
+      $('stockWorkspace').classList.add('hidden');
+      $('restaurantChooser').classList.remove('hidden');
+    });
+    $('stockGroup').addEventListener('change', toggleNewGroup);
+    $('stockSearch').addEventListener('input', renderStock);
+    $('stockCancelBtn').addEventListener('click', () => resetStockForm());
+    $('stockForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const group_name = cleanText($('stockGroup').value === NEW_GROUP ? $('stockNewGroup').value : $('stockGroup').value);
+      const name = cleanText($('stockName').value);
+      if (!group_name || !name) { setText('stockMessage', 'اختر المجموعة واكتب اسم الصنف.'); return; }
+
+      const editing = stockEditId !== null;
+      $('stockSaveBtn').disabled = true;
+      const query = editing
+        ? db.from('stock_items').update({ group_name, name }).eq('id', stockEditId)
+        : db.from('stock_items').insert({ group_name, name });
+      const { data, error } = await query.select('id');
+      $('stockSaveBtn').disabled = false;
+
+      if (error || !data?.length) {
+        setText('stockMessage', 'تعذر الحفظ: ' + (error ? stockError(error) : 'ليس لديك صلاحية.'));
+        return;
+      }
+      setText('stockMessage', editing ? 'تم حفظ التعديل.' : `تمت إضافة "${name}".`);
+      await loadStock();
+      resetStockForm(editing ? '' : group_name);
+    });
+
     async function restoreSession() {
       const { data, error } = await db.auth.getSession();
       if (error) { showLogin('تعذر التحقق من الجلسة.'); return; }
