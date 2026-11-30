@@ -562,6 +562,8 @@ tr:hover td {
           <div class="stat"><div>عدد الطلبات المكتملة</div><div id="reportCount" class="number">—</div></div>
           <div class="stat"><div>متوسط قيمة الطلب</div><div id="reportAverage" class="number">—</div></div>
         </div>
+        <h3>الأصناف الأكثر مبيعًا</h3>
+        <div id="bestSellers" class="table-wrap"></div>
         <h3>المبيعات حسب الكاشير</h3>
         <div id="cashierReport" class="table-wrap"></div>
         <h3>الطلبات المكتملة في الفترة</h3>
@@ -885,6 +887,55 @@ async function loadOrders() {
 }
 
    
+// تجميع الأصناف المباعة: السمك بالكيلو والباقي بالعدد
+function bestSellers(orders) {
+  const totals = new Map();
+
+  orders.forEach(order => {
+    (Array.isArray(order.items) ? order.items : []).forEach(item => {
+      const name = String(item.name || item.title || item.product_name || '').trim();
+      const quantity = Number(item.quantity || item.qty || 1);
+      if (!name || !(quantity > 0)) return;
+
+      const kilo = Number(item.weight_kg) ||
+        (item.weight === 'نصف كيلو' ? 0.5 : item.weight === 'كيلو' ? 1 : 0);
+      const key = (kilo ? 'kg:' : '') + name;
+      const entry = totals.get(key) || { name, byWeight: Boolean(kilo), amount: 0, sales: 0 };
+      const price = Number(item.unit_price ?? item.price);
+
+      entry.amount += kilo ? quantity * kilo : quantity;
+      entry.sales += Number(item.subtotal ?? item.total ?? (price * quantity)) || 0;
+      totals.set(key, entry);
+    });
+  });
+
+  return [...totals.values()]
+    .sort((a, b) => b.amount - a.amount || b.sales - a.sales)
+    .slice(0, 10);
+}
+
+function bestSellersTable(rows, withSales) {
+  const table = document.createElement('table');
+  const addRow = (cells, tag) => {
+    const row = table.insertRow();
+    cells.forEach(text => {
+      const cell = document.createElement(tag);
+      cell.textContent = text;
+      row.append(cell);
+    });
+  };
+
+  addRow(['#', 'الصنف', 'الكمية', ...(withSales ? ['المبيعات'] : [])], 'th');
+  rows.forEach((entry, index) => addRow([
+    (index + 1).toLocaleString('ar-EG'),
+    entry.name,
+    entry.amount.toLocaleString('ar-EG') + (entry.byWeight ? ' كيلو' : ''),
+    ...(withSales ? [money(entry.sales)] : [])
+  ], 'td'));
+
+  return table;
+}
+
 async function loadSalesReport() {
   const start = $('reportStart').value;
   const end = $('reportEnd').value;
@@ -904,6 +955,7 @@ async function loadSalesReport() {
 
   setText('reportMessage', 'جارٍ تحميل تقرير المبيعات...');
 
+  $('bestSellers').replaceChildren();
   $('cashierReport').replaceChildren();
   $('completedReportOrders').replaceChildren();
 
@@ -954,6 +1006,17 @@ async function loadSalesReport() {
       'reportAverage',
       money(filtered.length ? total / filtered.length : 0)
     );
+
+    const best = bestSellers(filtered);
+
+    if (best.length) {
+      $('bestSellers').append(bestSellersTable(best, true));
+    } else {
+      $('bestSellers').textContent =
+        filtered.length && !filtered.some(o => 'items' in o)
+          ? 'تفاصيل الأصناف مش راجعة من السيرفر. حدّث دالة manage-orders.'
+          : 'لا توجد أصناف مباعة في الفترة المحددة.';
+    }
 
     const grouped = {};
 
@@ -2030,7 +2093,7 @@ $('archiveDate').addEventListener('change', async () => {
     $('todayReportBtn').addEventListener('click', async () => { setDefaultReportDates(); await loadSalesReport(); });
     $('logoutBtn').addEventListener('click', async () => {
       await db.auth.signOut(); resetStock(); menuData = []; $('orders').replaceChildren(); $('menuItems').replaceChildren();
-      $('cashierReport').replaceChildren(); $('completedReportOrders').replaceChildren(); resetForm(); showLogin('تم تسجيل الخروج.');
+      $('bestSellers').replaceChildren(); $('cashierReport').replaceChildren(); $('completedReportOrders').replaceChildren(); resetForm(); showLogin('تم تسجيل الخروج.');
     });
     // ===== أصناف المخزن =====
     const NEW_GROUP = '__new__';
