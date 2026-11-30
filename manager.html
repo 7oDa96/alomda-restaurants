@@ -340,6 +340,15 @@ tr:hover td {
   }
 }
 
+.stock-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin-top: 12px; }
+.stock-groups button { margin: 0; min-height: 80px; }
+.stock-groups small { display: block; margin-top: 6px; font-weight: normal; }
+#stockDialog { width: min(560px, calc(100% - 24px)); max-height: 85vh; overflow-y: auto; padding: 0 16px 16px; background: var(--panel); color: var(--text); border: 1px solid var(--gold); border-radius: 16px; }
+#stockDialog::backdrop { background: #000000b3; }
+.stock-dialog-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; background: var(--panel); border-bottom: 1px solid var(--border); }
+.stock-dialog-head h3 { margin: 0; color: var(--gold-light); }
+.stock-dialog-head button { width: auto; margin: 0; }
+#stockDialogMessage:empty { display: none; }
 .stock-group { margin: 18px 0 6px; color: var(--gold-light); }
 .stock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .stock-row span { flex: 1 1 140px; overflow-wrap: anywhere; }
@@ -424,6 +433,15 @@ tr:hover td {
     <input id="stockSearch" type="search" placeholder="ابحث عن صنف" aria-label="ابحث عن صنف">
     <div id="stockList"></div>
   </section>
+
+  <dialog id="stockDialog" aria-labelledby="stockDialogTitle">
+    <div class="stock-dialog-head">
+      <h3 id="stockDialogTitle"></h3>
+      <button id="stockDialogClose" type="button" class="secondary">إغلاق ✕</button>
+    </div>
+    <p id="stockDialogMessage" role="status"></p>
+    <div id="stockDialogList"></div>
+  </dialog>
 </div>
 
 <div id="restaurantWorkspace" class="hidden">
@@ -2018,6 +2036,7 @@ $('archiveDate').addEventListener('change', async () => {
     const NEW_GROUP = '__new__';
     let stockData = [];
     let stockEditId = null;
+    let openGroup = null;
 
     const cleanText = value => value.trim().replace(/\s+/g, ' ');
     const stockError = error => error.code === '23505'
@@ -2053,6 +2072,7 @@ $('archiveDate').addEventListener('change', async () => {
     }
 
     function resetStock() {
+      closeStockDialog();
       stockData = [];
       resetStockForm();
       $('stockSearch').value = '';
@@ -2072,50 +2092,95 @@ $('archiveDate').addEventListener('change', async () => {
       return button;
     }
 
+    function stockRow(item) {
+      const row = document.createElement('div');
+      row.className = 'stock-row' + (item.is_active ? '' : ' off');
+      const name = document.createElement('span');
+      name.textContent = item.name + (item.is_active ? '' : ' (مخفي)');
+      row.append(
+        name,
+        stockButton('تعديل', 'secondary', () => editStock(item)),
+        stockButton(item.is_active ? 'إخفاء' : 'إرجاع', item.is_active ? 'danger' : 'success', button => toggleStock(item, button))
+      );
+      return row;
+    }
+
+    function groupStock(items) {
+      const groups = new Map();
+      items.forEach(item => {
+        if (!groups.has(item.group_name)) groups.set(item.group_name, []);
+        groups.get(item.group_name).push(item);
+      });
+      return groups;
+    }
+
+    // رسالة تظهر جوه النافذة لو مفتوحة، وإلا في الصفحة
+    function stockNotify(text) {
+      setText('stockMessage', text);
+      setText('stockDialogMessage', $('stockDialog').open ? text : '');
+    }
+
+    function renderStockDialog() {
+      if (!$('stockDialog').open) return;
+      const items = stockData.filter(item => item.group_name === openGroup);
+      if (!items.length) { closeStockDialog(); return; }
+      setText('stockDialogTitle', `${openGroup} (${items.length})`);
+      $('stockDialogList').replaceChildren(...items.map(stockRow));
+    }
+
+    function openStockDialog(group) {
+      openGroup = group;
+      setText('stockDialogMessage', '');
+      $('stockDialog').showModal();
+      renderStockDialog();
+      $('stockDialog').scrollTop = 0;
+    }
+
+    function closeStockDialog() {
+      if ($('stockDialog').open) $('stockDialog').close();
+    }
+
     function renderStock() {
       const search = cleanText($('stockSearch').value);
-      const groups = new Map();
-      stockData
-        .filter(item => !search || item.name.includes(search) || item.group_name.includes(search))
-        .forEach(item => {
-          if (!groups.has(item.group_name)) groups.set(item.group_name, []);
-          groups.get(item.group_name).push(item);
-        });
-
       const nodes = [];
-      groups.forEach((items, group) => {
-        const title = document.createElement('h3');
-        title.className = 'stock-group';
-        title.textContent = `${group} (${items.length})`;
-        nodes.push(title);
 
-        items.forEach(item => {
-          const row = document.createElement('div');
-          row.className = 'stock-row' + (item.is_active ? '' : ' off');
-          const name = document.createElement('span');
-          name.textContent = item.name + (item.is_active ? '' : ' (مخفي)');
-          row.append(
-            name,
-            stockButton('تعديل', 'secondary', () => editStock(item)),
-            stockButton(item.is_active ? 'إخفاء' : 'إرجاع', item.is_active ? 'danger' : 'success', button => toggleStock(item, button))
-          );
-          nodes.push(row);
+      if (search) {
+        // نتيجة البحث تظهر مباشرة تحت خانة البحث
+        const found = stockData.filter(item => item.name.includes(search) || item.group_name.includes(search));
+        groupStock(found).forEach((items, group) => {
+          const title = document.createElement('h3');
+          title.className = 'stock-group';
+          title.textContent = group;
+          nodes.push(title, ...items.map(stockRow));
         });
-      });
+        if (!nodes.length) nodes.push(document.createTextNode('مفيش نتيجة للبحث.'));
+      } else {
+        const grid = document.createElement('div');
+        grid.className = 'stock-groups';
+        groupStock(stockData).forEach((items, group) => {
+          const button = stockButton(group, 'secondary', () => openStockDialog(group));
+          const count = document.createElement('small');
+          count.textContent = 'عدد الأصناف: ' + items.length;
+          button.append(count);
+          grid.append(button);
+        });
+        nodes.push(grid.childElementCount ? grid : document.createTextNode('لا توجد أصناف.'));
+      }
 
-      if (!nodes.length) nodes.push(document.createTextNode(search ? 'مفيش نتيجة للبحث.' : 'لا توجد أصناف.'));
       $('stockList').replaceChildren(...nodes);
+      renderStockDialog();
     }
 
     async function loadStock() {
       const { data, error } = await db.from('stock_items').select('id, group_name, name, is_active').order('id');
-      if (error) { setText('stockMessage', 'تعذر تحميل الأصناف: ' + stockError(error)); return; }
+      if (error) { stockNotify('تعذر تحميل الأصناف: ' + stockError(error)); return; }
       stockData = data || [];
       fillStockGroups($('stockGroup').value);
       renderStock();
     }
 
     function editStock(item) {
+      closeStockDialog();
       stockEditId = item.id;
       fillStockGroups(item.group_name);
       $('stockName').value = item.name;
@@ -2132,10 +2197,10 @@ $('archiveDate').addEventListener('change', async () => {
       const { data, error } = await db.from('stock_items').update({ is_active: !item.is_active }).eq('id', item.id).select('id');
       if (error || !data?.length) {
         button.disabled = false;
-        setText('stockMessage', 'تعذر التعديل: ' + (error ? stockError(error) : 'ليس لديك صلاحية.'));
+        stockNotify('تعذر التعديل: ' + (error ? stockError(error) : 'ليس لديك صلاحية.'));
         return;
       }
-      setText('stockMessage', item.is_active ? `تم إخفاء "${item.name}".` : `تم إرجاع "${item.name}".`);
+      stockNotify(item.is_active ? `تم إخفاء "${item.name}".` : `تم إرجاع "${item.name}".`);
       await loadStock();
     }
 
@@ -2149,6 +2214,13 @@ $('archiveDate').addEventListener('change', async () => {
     $('backFromStock').addEventListener('click', () => {
       $('stockWorkspace').classList.add('hidden');
       $('restaurantChooser').classList.remove('hidden');
+    });
+    $('stockDialogClose').addEventListener('click', closeStockDialog);
+    // الضغط خارج النافذة يقفلها
+    $('stockDialog').addEventListener('click', event => {
+      if (event.target !== $('stockDialog')) return;
+      const box = $('stockDialog').getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) closeStockDialog();
     });
     $('stockGroup').addEventListener('change', toggleNewGroup);
     $('stockSearch').addEventListener('input', renderStock);
