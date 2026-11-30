@@ -493,6 +493,9 @@ body.theme-fish .items {
   #receipt .total { font-size: 16px; font-weight: bold; }
   #receipt .center { text-align: center; }
 }
+#bestSellers { overflow-x: auto; }
+#bestSellers table { width: 100%; border-collapse: collapse; }
+#bestSellers th, #bestSellers td { padding: 9px 7px; border-bottom: 1px solid #ddd; text-align: right; }
 </style>
 <link rel="icon" type="image/jpeg" href="assets/logo.jpg">
 </head>
@@ -532,6 +535,12 @@ body.theme-fish .items {
     style="padding:10px"
   >
 </div>
+
+<details id="bestBox" style="margin:15px 0;padding:12px 14px;border:1px solid #ddd;border-radius:12px">
+  <summary style="cursor:pointer;font-weight:800">🏆 الأصناف الأكثر مبيعًا في اليوم المعروض</summary>
+  <p class="small">من الطلبات المكتملة بس.</p>
+  <div id="bestSellers"></div>
+</details>
 
 <div id="orders" class="orders"></div>
 <!-- إدارة توفر الأصناف -->
@@ -1123,7 +1132,68 @@ function printOrder(order) {
   window.print();
 }
 
+// تجميع الأصناف المباعة: السمك بالكيلو والباقي بالعدد
+function bestSellers(orders) {
+  const totals = new Map();
+
+  orders.forEach(order => {
+    (Array.isArray(order.items) ? order.items : []).forEach(item => {
+      const name = String(item.name || item.title || item.product_name || '').trim();
+      const quantity = Number(item.quantity || item.qty || 1);
+      if (!name || !(quantity > 0)) return;
+
+      const kilo = Number(item.weight_kg) ||
+        (item.weight === 'نصف كيلو' ? 0.5 : item.weight === 'كيلو' ? 1 : 0);
+      const key = (kilo ? 'kg:' : '') + name;
+      const entry = totals.get(key) || { name, byWeight: Boolean(kilo), amount: 0, sales: 0 };
+      const price = Number(item.unit_price ?? item.price);
+
+      entry.amount += kilo ? quantity * kilo : quantity;
+      entry.sales += Number(item.subtotal ?? item.total ?? (price * quantity)) || 0;
+      totals.set(key, entry);
+    });
+  });
+
+  return [...totals.values()]
+    .sort((a, b) => b.amount - a.amount || b.sales - a.sales)
+    .slice(0, 10);
+}
+
+function bestSellersTable(rows, withSales) {
+  const table = document.createElement('table');
+  const addRow = (cells, tag) => {
+    const row = table.insertRow();
+    cells.forEach(text => {
+      const cell = document.createElement(tag);
+      cell.textContent = text;
+      row.append(cell);
+    });
+  };
+
+  addRow(['#', 'الصنف', 'الكمية', ...(withSales ? ['المبيعات'] : [])], 'th');
+  rows.forEach((entry, index) => addRow([
+    (index + 1).toLocaleString('ar-EG'),
+    entry.name,
+    entry.amount.toLocaleString('ar-EG') + (entry.byWeight ? ' كيلو' : ''),
+    ...(withSales ? [money(entry.sales)] : [])
+  ], 'td'));
+
+  return table;
+}
+
+function renderBestSellers() {
+  const best = bestSellers(allOrders.filter(o => o.status === 'completed'));
+
+  $('bestSellers').replaceChildren(
+    best.length
+      ? bestSellersTable(best, false)
+      : document.createTextNode('لسه مفيش طلبات مكتملة.')
+  );
+}
+
 function render() {
+  renderBestSellers();
+
   const visible = allOrders.filter(
     o => filter === 'all' || o.status === filter
   );
