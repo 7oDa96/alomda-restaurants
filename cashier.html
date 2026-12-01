@@ -1491,9 +1491,16 @@ async function loadMenuItems() {
 
   message(box, 'جارٍ تحميل الأصناف...');
 
-  const { data, error } = await client
+  let query = client
     .from('menu_items')
-    .select('id,name,category,price,is_available,image_url')
+    .select('id,name,category,price,is_available,image_url');
+
+  // مشروع المطعم فيه كمان أصناف الحلويات، والكاشير ما يعرضهاش
+  if (activeRestaurant === 'alomda') {
+    query = query.eq('restaurant', 'alomda');
+  }
+
+  const { data, error } = await query
     .order('category')
     .order('name');
 
