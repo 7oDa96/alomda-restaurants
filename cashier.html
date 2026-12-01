@@ -506,6 +506,16 @@ body.theme-fish .items {
 #bestSellers { overflow-x: auto; }
 #bestSellers table { width: 100%; min-width: 0; border-collapse: collapse; }
 #bestSellers th, #bestSellers td { padding: 9px 6px; border-bottom: 1px solid #8884; text-align: right; }
+.driver-btn {
+  display: inline-block;
+  padding: 11px 16px;
+  border-radius: 10px;
+  background: #182b45;
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+  text-align: center;
+}
 </style>
 <link rel="icon" type="image/jpeg" href="assets/logo.jpg">
 </head>
@@ -1369,6 +1379,25 @@ $('bestMore').addEventListener('click', () => {
 });
 $('bestBox').addEventListener('toggle', () => { if ($('bestBox').open) loadBest(); });
 
+// رسالة واتساب جاهزة للمندوب، والكاشير يختار المحادثة
+function driverWhatsApp(order) {
+  if (order.status === 'cancelled' || order.status === 'completed') return '';
+
+  const place = activeRestaurant === 'fish' ? 'أسماك العمدة' : 'مطعم العمدة';
+  const phone = String(order.customer_phone || '').trim();
+  const text = [
+    '🛵 طلب توصيل',
+    'طلب رقم ' + (order.daily_order_number ?? order.id) + ' — ' + place,
+    'العميل: ' + (order.customer_name || '—'),
+    'الهاتف: ' + (phone || '—'),
+    'العنوان: ' + (order.customer_address || '—'),
+    'قيمة الطلب: ' + money(order.total) + ' (بدون التوصيل)'
+  ].join('\n');
+
+  return `<a class="driver-btn" target="_blank" rel="noopener"
+    href="https://wa.me/?text=${encodeURIComponent(text)}">🛵 إرسال للمندوب</a>`;
+}
+
 function render() {
   const visible = allOrders.filter(
     o => filter === 'all' || o.status === filter
@@ -1447,6 +1476,7 @@ function render() {
             ${buttons}
             ${printButton}
             ${customerWhatsApp(o)}
+            ${driverWhatsApp(o)}
           </div>
         </div>
       </article>
