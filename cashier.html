@@ -493,9 +493,19 @@ body.theme-fish .items {
   #receipt .total { font-size: 16px; font-weight: bold; }
   #receipt .center { text-align: center; }
 }
+.best-box { margin: 15px 0; padding: 12px 14px; border: 1px solid #8886; border-radius: 12px; }
+.best-box summary { cursor: pointer; font-weight: 800; }
+.best-hint { margin: 8px 0; opacity: .75; font-size: 13px; }
+.best-tabs { display: flex; gap: 8px; }
+.best-tabs button { flex: 1; margin: 0; padding-inline: 6px; transform: none !important; }
+.best-tabs button[aria-pressed="true"] { background: #182b45 !important; color: #fff !important; }
+.best-fields { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.best-fields.hidden { display: none; }
+.best-fields label { flex: 1 1 130px; font-weight: 700; }
+.best-fields input, .best-fields select { width: 100%; min-width: 0; }
 #bestSellers { overflow-x: auto; }
-#bestSellers table { width: 100%; border-collapse: collapse; }
-#bestSellers th, #bestSellers td { padding: 9px 7px; border-bottom: 1px solid #ddd; text-align: right; }
+#bestSellers table { width: 100%; min-width: 0; border-collapse: collapse; }
+#bestSellers th, #bestSellers td { padding: 9px 6px; border-bottom: 1px solid #8884; text-align: right; }
 </style>
 <link rel="icon" type="image/jpeg" href="assets/logo.jpg">
 </head>
@@ -536,10 +546,27 @@ body.theme-fish .items {
   >
 </div>
 
-<details id="bestBox" style="margin:15px 0;padding:12px 14px;border:1px solid #ddd;border-radius:12px">
-  <summary style="cursor:pointer;font-weight:800">🏆 الأصناف الأكثر مبيعًا في اليوم المعروض</summary>
-  <p class="small">من الطلبات المكتملة بس.</p>
+<details id="bestBox" class="best-box">
+  <summary>🏆 الأصناف الأكثر مبيعًا</summary>
+  <p class="best-hint">من الطلبات المكتملة بس.</p>
+  <div class="best-tabs">
+    <button type="button" data-best-mode="day">يوم</button>
+    <button type="button" data-best-mode="range">من يوم ليوم</button>
+    <button type="button" data-best-mode="month">شهر</button>
+  </div>
+  <div class="best-fields" data-best-fields="day">
+    <label>اختار اليوم<input type="date" id="bestDate"></label>
+  </div>
+  <div class="best-fields hidden" data-best-fields="range">
+    <label>من يوم<input type="date" id="bestFrom"></label>
+    <label>إلى يوم<input type="date" id="bestTo"></label>
+  </div>
+  <div class="best-fields hidden" data-best-fields="month">
+    <label>اختار الشهر<select id="bestMonth"></select></label>
+  </div>
+  <p id="bestNote" role="status"></p>
   <div id="bestSellers"></div>
+  <button type="button" id="bestMore" class="secondary hidden"></button>
 </details>
 
 <div id="orders" class="orders"></div>
@@ -1009,6 +1036,9 @@ if (viewMode === 'today' && allOrders.some(order => order.status === 'new')) {
 
   render();
 
+  // تحديث الأكثر مبيعًا لو القسم مفتوح
+  if ($('bestBox').open) loadBest(true);
+
     
 }
 
@@ -1155,8 +1185,7 @@ function bestSellers(orders) {
   });
 
   return [...totals.values()]
-    .sort((a, b) => b.amount - a.amount || b.sales - a.sales)
-    .slice(0, 10);
+    .sort((a, b) => b.amount - a.amount || b.sales - a.sales);
 }
 
 function bestSellersTable(rows, withSales) {
@@ -1181,19 +1210,166 @@ function bestSellersTable(rows, withSales) {
   return table;
 }
 
-function renderBestSellers() {
-  const best = bestSellers(allOrders.filter(o => o.status === 'completed'));
+const BEST_WITH_SALES = false;
 
-  $('bestSellers').replaceChildren(
-    best.length
-      ? bestSellersTable(best, false)
-      : document.createTextNode('لسه مفيش طلبات مكتملة.')
-  );
+async function fetchBestOrders(startDay, endDay) {
+  const start = riyadhDayBounds(startDay).start;
+  const end = riyadhDayBounds(endDay).end;
+  const pageSize = 1000;
+  let orders = [];
+
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await client
+      .from('orders')
+      .select('id, items')
+      .eq('status', 'completed')
+      .gte('created_at', start)
+      .lt('created_at', end)
+      .order('id', { ascending: true })
+      .range(from, from + pageSize - 1);
+
+    if (error) throw error;
+    orders = orders.concat(data || []);
+    if (!data || data.length < pageSize) return orders;
+  }
 }
 
-function render() {
-  renderBestSellers();
+let bestMode = 'day';
+let bestRows = [];
+let bestShowAll = false;
+let bestRequest = 0;
 
+function drawBest(withSales) {
+  const rows = bestShowAll ? bestRows : bestRows.slice(0, 10);
+
+  $('bestSellers').replaceChildren(
+    ...(rows.length ? [bestSellersTable(rows, withSales)] : [])
+  );
+  $('bestMore').classList.toggle('hidden', bestRows.length <= 10);
+  $('bestMore').textContent = bestShowAll
+    ? 'عرض أول 10 بس'
+    : 'عرض كل الأصناف (' + bestRows.length.toLocaleString('ar-EG') + ')';
+}
+
+function bestMonthName(month) {
+  const [year, number] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, number - 1, 15))
+    .toLocaleDateString('ar-EG', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+// الفترة المختارة: يوم، أو من يوم ليوم، أو شهر كامل
+function bestPeriod() {
+  if (bestMode === 'month') {
+    const month = $('bestMonth').value;
+    const [year, number] = month.split('-').map(Number);
+    const lastDay = new Date(Date.UTC(year, number, 0)).getUTCDate();
+    return {
+      start: month + '-01',
+      end: month + '-' + String(lastDay).padStart(2, '0'),
+      label: 'شهر ' + bestMonthName(month)
+    };
+  }
+
+  if (bestMode === 'day') {
+    const day = $('bestDate').value;
+    return day
+      ? { start: day, end: day, label: 'يوم ' + day }
+      : { error: 'اختار اليوم.' };
+  }
+
+  const start = $('bestFrom').value;
+  const end = $('bestTo').value;
+  if (!start || !end) return { error: 'اختار تاريخ البداية والنهاية.' };
+  if (start > end) return { error: 'تاريخ البداية لازم يكون قبل تاريخ النهاية.' };
+  return { start, end, label: 'من ' + start + ' إلى ' + end };
+}
+
+async function loadBest(silent = false) {
+  const request = ++bestRequest;
+  const period = bestPeriod();
+
+  if (!silent || period.error) {
+    bestRows = [];
+    bestShowAll = false;
+    drawBest(false);
+  }
+
+  if (period.error) {
+    $('bestNote').textContent = period.error;
+    return;
+  }
+
+  if (!silent) $('bestNote').textContent = 'جارٍ التحميل...';
+
+  try {
+    const orders = await fetchBestOrders(period.start, period.end);
+    // المستخدم اختار فترة تانية أثناء التحميل
+    if (request !== bestRequest) return;
+
+    bestRows = bestSellers(orders);
+    $('bestNote').textContent = bestRows.length
+      ? period.label + ' — عدد الطلبات المكتملة: ' + orders.length.toLocaleString('ar-EG')
+      : 'مفيش مبيعات مكتملة في ' + period.label + '.';
+    drawBest(BEST_WITH_SALES);
+  } catch (err) {
+    if (request !== bestRequest) return;
+    bestRows = [];
+    drawBest(false);
+    $('bestNote').textContent = 'تعذر التحميل: ' + (err.message || 'خطأ غير معروف');
+  }
+}
+
+function setBestMode(mode) {
+  bestMode = mode;
+  document.querySelectorAll('[data-best-mode]').forEach(button => {
+    const active = button.dataset.bestMode === mode;
+    button.classList.toggle('secondary', !active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  document.querySelectorAll('[data-best-fields]').forEach(box => {
+    box.classList.toggle('hidden', box.dataset.bestFields !== mode);
+  });
+}
+
+// ترجيع القسم لحالته الأولى: اليوم الحالي ومقفول
+function resetBest() {
+  bestRequest += 1;
+  bestRows = [];
+  bestShowAll = false;
+  const today = riyadhDateKey();
+  $('bestDate').value = $('bestFrom').value = $('bestTo').value = today;
+
+  // آخر 24 شهر
+  const [year, number] = today.split('-').map(Number);
+  $('bestMonth').replaceChildren(...Array.from({ length: 24 }, (_, back) => {
+    const month = new Date(Date.UTC(year, number - 1 - back, 1)).toISOString().slice(0, 7);
+    return new Option(bestMonthName(month), month);
+  }));
+
+  $('bestBox').open = false;
+  $('bestNote').textContent = '';
+  setBestMode('day');
+  drawBest(false);
+}
+
+resetBest();
+
+document.querySelectorAll('[data-best-mode]').forEach(button => {
+  button.addEventListener('click', () => {
+    setBestMode(button.dataset.bestMode);
+    loadBest();
+  });
+});
+['bestDate', 'bestFrom', 'bestTo', 'bestMonth'].forEach(id => {
+  $(id).addEventListener('change', () => loadBest());
+});
+$('bestMore').addEventListener('click', () => {
+  bestShowAll = !bestShowAll;
+  drawBest(BEST_WITH_SALES);
+});
+$('bestBox').addEventListener('toggle', () => { if ($('bestBox').open) loadBest(); });
+
+function render() {
   const visible = allOrders.filter(
     o => filter === 'all' || o.status === filter
   );
