@@ -354,6 +354,18 @@ tr:hover td {
 .stock-row span { flex: 1 1 140px; overflow-wrap: anywhere; }
 .stock-row.off span { color: var(--muted); text-decoration: line-through; }
 .stock-row button { width: auto; margin: 0; padding: 9px 16px; }
+.best-box { margin: 15px 0; padding: 12px 14px; border: 1px solid #8886; border-radius: 12px; }
+.best-box summary { cursor: pointer; font-weight: 800; }
+.best-hint { margin: 8px 0; opacity: .75; font-size: 13px; }
+.best-tabs { display: flex; gap: 8px; }
+.best-tabs button { flex: 1; margin: 0; padding-inline: 6px; transform: none !important; }
+.best-fields { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.best-fields.hidden { display: none; }
+.best-fields label { flex: 1 1 130px; font-weight: 700; }
+.best-fields input, .best-fields select { width: 100%; min-width: 0; }
+#bestSellers { overflow-x: auto; }
+#bestSellers table { width: 100%; min-width: 0; border-collapse: collapse; }
+#bestSellers th, #bestSellers td { padding: 9px 6px; border-bottom: 1px solid #8884; text-align: right; }
 </style>
 <link rel="icon" type="image/jpeg" href="assets/logo.jpg">
 </head>
@@ -548,6 +560,29 @@ tr:hover td {
       <section class="card hidden" id="reportsPanel">
         <h2>تقارير المبيعات</h2>
         <p class="notice">التقارير تحسب الطلبات المكتملة فقط، ولا تدخل الطلبات الجديدة أو الجاري تجهيزها أو الملغاة ضمن المبيعات.</p>
+<details id="bestBox" class="best-box">
+  <summary>🏆 الأصناف الأكثر مبيعًا</summary>
+  <p class="best-hint">من الطلبات المكتملة بس.</p>
+  <div class="best-tabs">
+    <button type="button" data-best-mode="day">يوم</button>
+    <button type="button" data-best-mode="range">من يوم ليوم</button>
+    <button type="button" data-best-mode="month">شهر</button>
+  </div>
+  <div class="best-fields" data-best-fields="day">
+    <label>اختار اليوم<input type="date" id="bestDate"></label>
+  </div>
+  <div class="best-fields hidden" data-best-fields="range">
+    <label>من يوم<input type="date" id="bestFrom"></label>
+    <label>إلى يوم<input type="date" id="bestTo"></label>
+  </div>
+  <div class="best-fields hidden" data-best-fields="month">
+    <label>اختار الشهر<select id="bestMonth"></select></label>
+  </div>
+  <p id="bestNote" role="status"></p>
+  <div id="bestSellers"></div>
+  <button type="button" id="bestMore" class="secondary hidden"></button>
+</details>
+        <h3>تقرير المبيعات بالتاريخ</h3>
         <div class="grid">
           <div><label class="filter-label" for="reportStart">من تاريخ</label><input id="reportStart" type="date"></div>
           <div><label class="filter-label" for="reportEnd">إلى تاريخ</label><input id="reportEnd" type="date"></div>
@@ -562,8 +597,6 @@ tr:hover td {
           <div class="stat"><div>عدد الطلبات المكتملة</div><div id="reportCount" class="number">—</div></div>
           <div class="stat"><div>متوسط قيمة الطلب</div><div id="reportAverage" class="number">—</div></div>
         </div>
-        <h3>الأصناف الأكثر مبيعًا</h3>
-        <div id="bestSellers" class="table-wrap"></div>
         <h3>المبيعات حسب الكاشير</h3>
         <div id="cashierReport" class="table-wrap"></div>
         <h3>الطلبات المكتملة في الفترة</h3>
@@ -910,8 +943,7 @@ function bestSellers(orders) {
   });
 
   return [...totals.values()]
-    .sort((a, b) => b.amount - a.amount || b.sales - a.sales)
-    .slice(0, 10);
+    .sort((a, b) => b.amount - a.amount || b.sales - a.sales);
 }
 
 function bestSellersTable(rows, withSales) {
@@ -936,6 +968,168 @@ function bestSellersTable(rows, withSales) {
   return table;
 }
 
+const BEST_WITH_SALES = true;
+
+async function fetchBestOrders(start, end) {
+  const result = await manageOrders({
+    action: 'report',
+    restaurant: $('cashierRestaurant').value,
+    start_date: start,
+    end_date: end
+  });
+
+  const orders = (result.orders || []).filter(order => {
+    const day = orderDate(order);
+    return day && day >= start && day <= end;
+  });
+
+  if (orders.length && !orders.some(order => 'items' in order)) {
+    throw new Error('تفاصيل الأصناف مش راجعة من السيرفر. حدّث دالة manage-orders.');
+  }
+
+  return orders;
+}
+
+let bestMode = 'day';
+let bestRows = [];
+let bestShowAll = false;
+let bestRequest = 0;
+
+function drawBest(withSales) {
+  const rows = bestShowAll ? bestRows : bestRows.slice(0, 10);
+
+  $('bestSellers').replaceChildren(
+    ...(rows.length ? [bestSellersTable(rows, withSales)] : [])
+  );
+  $('bestMore').classList.toggle('hidden', bestRows.length <= 10);
+  $('bestMore').textContent = bestShowAll
+    ? 'عرض أول 10 بس'
+    : 'عرض كل الأصناف (' + bestRows.length.toLocaleString('ar-EG') + ')';
+}
+
+function bestMonthName(month) {
+  const [year, number] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, number - 1, 15))
+    .toLocaleDateString('ar-EG', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+// الفترة المختارة: يوم، أو من يوم ليوم، أو شهر كامل
+function bestPeriod() {
+  if (bestMode === 'month') {
+    const month = $('bestMonth').value;
+    const [year, number] = month.split('-').map(Number);
+    const lastDay = new Date(Date.UTC(year, number, 0)).getUTCDate();
+    return {
+      start: month + '-01',
+      end: month + '-' + String(lastDay).padStart(2, '0'),
+      label: 'شهر ' + bestMonthName(month)
+    };
+  }
+
+  if (bestMode === 'day') {
+    const day = $('bestDate').value;
+    return day
+      ? { start: day, end: day, label: 'يوم ' + day }
+      : { error: 'اختار اليوم.' };
+  }
+
+  const start = $('bestFrom').value;
+  const end = $('bestTo').value;
+  if (!start || !end) return { error: 'اختار تاريخ البداية والنهاية.' };
+  if (start > end) return { error: 'تاريخ البداية لازم يكون قبل تاريخ النهاية.' };
+  return { start, end, label: 'من ' + start + ' إلى ' + end };
+}
+
+async function loadBest(silent = false) {
+  const request = ++bestRequest;
+  const period = bestPeriod();
+
+  if (!silent || period.error) {
+    bestRows = [];
+    bestShowAll = false;
+    drawBest(false);
+  }
+
+  if (period.error) {
+    $('bestNote').textContent = period.error;
+    return;
+  }
+
+  if (!silent) $('bestNote').textContent = 'جارٍ التحميل...';
+
+  try {
+    const orders = await fetchBestOrders(period.start, period.end);
+    // المستخدم اختار فترة تانية أثناء التحميل
+    if (request !== bestRequest) return;
+
+    bestRows = bestSellers(orders);
+    $('bestNote').textContent = bestRows.length
+      ? period.label + ' — عدد الطلبات المكتملة: ' + orders.length.toLocaleString('ar-EG')
+      : 'مفيش مبيعات مكتملة في ' + period.label + '.';
+    drawBest(BEST_WITH_SALES);
+  } catch (err) {
+    if (request !== bestRequest) return;
+    bestRows = [];
+    drawBest(false);
+    $('bestNote').textContent = 'تعذر التحميل: ' + (err.message || 'خطأ غير معروف');
+  }
+}
+
+function setBestMode(mode) {
+  bestMode = mode;
+  document.querySelectorAll('[data-best-mode]').forEach(button => {
+    const active = button.dataset.bestMode === mode;
+    button.classList.toggle('secondary', !active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  document.querySelectorAll('[data-best-fields]').forEach(box => {
+    box.classList.toggle('hidden', box.dataset.bestFields !== mode);
+  });
+}
+
+// ترجيع القسم لحالته الأولى: اليوم الحالي ومقفول
+function resetBest() {
+  bestRequest += 1;
+  bestRows = [];
+  bestShowAll = false;
+  const today = riyadhDateKey();
+  $('bestDate').value = $('bestFrom').value = $('bestTo').value = today;
+
+  // آخر 24 شهر
+  const [year, number] = today.split('-').map(Number);
+  $('bestMonth').replaceChildren(...Array.from({ length: 24 }, (_, back) => {
+    const month = new Date(Date.UTC(year, number - 1 - back, 1)).toISOString().slice(0, 7);
+    return new Option(bestMonthName(month), month);
+  }));
+
+  $('bestBox').open = false;
+  $('bestNote').textContent = '';
+  setBestMode('day');
+  drawBest(false);
+}
+
+resetBest();
+
+document.querySelectorAll('[data-best-mode]').forEach(button => {
+  button.addEventListener('click', () => {
+    setBestMode(button.dataset.bestMode);
+    loadBest();
+  });
+});
+['bestDate', 'bestFrom', 'bestTo', 'bestMonth'].forEach(id => {
+  $(id).addEventListener('change', () => loadBest());
+});
+$('bestMore').addEventListener('click', () => {
+  bestShowAll = !bestShowAll;
+  drawBest(BEST_WITH_SALES);
+});
+$('bestBox').addEventListener('toggle', () => { if ($('bestBox').open) loadBest(); });
+
+// عند تغيير المطعم نمسح نتيجة المطعم السابق
+document.querySelectorAll('[data-restaurant]').forEach(button => {
+  button.addEventListener('click', resetBest);
+});
+
 async function loadSalesReport() {
   const start = $('reportStart').value;
   const end = $('reportEnd').value;
@@ -955,7 +1149,6 @@ async function loadSalesReport() {
 
   setText('reportMessage', 'جارٍ تحميل تقرير المبيعات...');
 
-  $('bestSellers').replaceChildren();
   $('cashierReport').replaceChildren();
   $('completedReportOrders').replaceChildren();
 
@@ -1006,17 +1199,6 @@ async function loadSalesReport() {
       'reportAverage',
       money(filtered.length ? total / filtered.length : 0)
     );
-
-    const best = bestSellers(filtered);
-
-    if (best.length) {
-      $('bestSellers').append(bestSellersTable(best, true));
-    } else {
-      $('bestSellers').textContent =
-        filtered.length && !filtered.some(o => 'items' in o)
-          ? 'تفاصيل الأصناف مش راجعة من السيرفر. حدّث دالة manage-orders.'
-          : 'لا توجد أصناف مباعة في الفترة المحددة.';
-    }
 
     const grouped = {};
 
@@ -2093,7 +2275,7 @@ $('archiveDate').addEventListener('change', async () => {
     $('todayReportBtn').addEventListener('click', async () => { setDefaultReportDates(); await loadSalesReport(); });
     $('logoutBtn').addEventListener('click', async () => {
       await db.auth.signOut(); resetStock(); menuData = []; $('orders').replaceChildren(); $('menuItems').replaceChildren();
-      $('bestSellers').replaceChildren(); $('cashierReport').replaceChildren(); $('completedReportOrders').replaceChildren(); resetForm(); showLogin('تم تسجيل الخروج.');
+      resetBest(); $('cashierReport').replaceChildren(); $('completedReportOrders').replaceChildren(); resetForm(); showLogin('تم تسجيل الخروج.');
     });
     // ===== أصناف المخزن =====
     const NEW_GROUP = '__new__';
