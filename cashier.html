@@ -484,6 +484,7 @@ body.theme-fish .items {
   }
 
   #receipt * { color: #000 !important; }
+  #receipt .logo { display: block; width: 46mm; height: auto; margin: 0 auto 4px; filter: grayscale(1) contrast(1.4); }
   #receipt h1 { font-size: 18px; text-align: center; margin: 0; }
   #receipt h2 { font-size: 22px; text-align: center; margin: 4px 0; }
   #receipt p { margin: 3px 0; }
@@ -1152,8 +1153,13 @@ function printOrder(order) {
       }).join('')
     : `<p>${safeText(itemSummary(order.items))}</p>`;
 
+  // الأسماك لوجوها في موقعها، والمطعم في نفس الموقع
+  const logoUrl = activeRestaurant === 'fish'
+    ? 'https://7oda96.github.io/Omda-fish/logo.jpg'
+    : 'assets/logo.jpg';
+
   receipt.innerHTML = `
-    <h1>${activeRestaurant === 'fish' ? 'أسماك العمدة' : 'مطعم العمدة'}</h1>
+    <img class="logo" src="${logoUrl}" alt="">
     <h2>طلب رقم ${safeText(order.daily_order_number ?? order.id)}</h2>
     <p class="center">${safeText(orderDateText(order))}</p>
     ${order.status === 'cancelled' ? '<h2>** ملغي **</h2>' : ''}
@@ -1169,7 +1175,20 @@ function printOrder(order) {
     <p class="center">السعر لا يشمل التوصيل</p>
   `;
 
-  window.print();
+  // نستنى اللوجو يحمل قبل الطباعة، ولو فشل نطبع من غيره
+  const logo = receipt.querySelector('.logo');
+  logo.onerror = () => logo.remove();
+
+  if (logo.complete) {
+    window.print();
+    return;
+  }
+
+  let printed = false;
+  const go = () => { if (!printed) { printed = true; window.print(); } };
+  logo.onload = go;
+  logo.addEventListener('error', go);
+  setTimeout(go, 3000);
 }
 
 // تجميع الأصناف المباعة: السمك بالكيلو والباقي بالعدد
